@@ -278,10 +278,13 @@ describe('SupabaseHabitRepository', () => {
 
     // Inspect the generated UUID used in habit upsert
     const habitUpsertCall = mockUpsert.mock.calls.find(
-      (call) => Array.isArray(call[0]) && (call[0] as Array<Record<string, unknown>>)[0]?.name === 'Legacy Habit'
+      (call) =>
+        Array.isArray(call[0]) &&
+        (call[0] as Array<Record<string, unknown>>)[0]?.name === 'Legacy Habit'
     )
     expect(habitUpsertCall).toBeDefined()
-    const generatedHabitId = (habitUpsertCall as unknown[][])?.[0]?.[0] as Record<string, unknown> | undefined
+    const generatedHabitId = (habitUpsertCall as unknown[][])?.[0]?.[0] as
+      Record<string, unknown> | undefined
     const habitId = generatedHabitId?.id as string | undefined
     expect(habitId).not.toBe('legacy_habit_123')
     expect(habitId).toMatch(
@@ -290,10 +293,112 @@ describe('SupabaseHabitRepository', () => {
 
     // Check completion was remapped to the generated UUID
     const compUpsertCall = mockUpsert.mock.calls.find(
-      (call) => Array.isArray(call[0]) && (call[0] as Array<Record<string, unknown>>)[0]?.date === '2026-01-01'
+      (call) =>
+        Array.isArray(call[0]) &&
+        (call[0] as Array<Record<string, unknown>>)[0]?.date === '2026-01-01'
     )
     expect(compUpsertCall).toBeDefined()
     const compRow = (compUpsertCall as unknown[][])?.[0]?.[0] as Record<string, unknown> | undefined
     expect(compRow?.habit_id).toBe(habitId)
+  })
+
+  it('merges completions into existing cloud habit when user explicitly chooses "merge"', async () => {
+    mockUpsert.mockResolvedValue({ error: null })
+
+    const existingCloud: Habit = {
+      id: 'cloud-uuid-1',
+      name: 'Running',
+      emoji: '🏃',
+      color: '#ef4444',
+      createdAt: '2026-01-01T00:00:00Z'
+    }
+
+    const localHabit: Habit = {
+      id: 'local-diff-uuid',
+      name: 'Running',
+      emoji: '🏃',
+      color: '#ef4444',
+      createdAt: '2026-01-02T00:00:00Z'
+    }
+
+    const completions = {
+      'local-diff-uuid': ['2026-01-05', '2026-01-06']
+    }
+
+    const resolutions = {
+      'local-diff-uuid': 'merge' as const
+    }
+
+    const result = await repo.uploadMigrationData([localHabit], completions, resolutions, [
+      existingCloud
+    ])
+
+    // Merged habit count is 1, newly uploaded habit count is 0
+    expect(result.mergedHabits).toBe(1)
+    expect(result.uploadedHabits).toBe(0)
+    expect(result.uploadedCompletions).toBe(2)
+
+    // Habit upsert should NOT be called since no new habit row was created
+    const habitUpsert = mockUpsert.mock.calls.find(
+      (call) =>
+        Array.isArray(call[0]) && (call[0] as Array<Record<string, unknown>>)[0]?.name === 'Running'
+    )
+    expect(habitUpsert).toBeUndefined()
+
+    // Completion upsert must use the cloud habit's ID ('cloud-uuid-1')
+    expect(mockUpsert).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ habit_id: 'cloud-uuid-1', date: '2026-01-05' }),
+        expect.objectContaining({ habit_id: 'cloud-uuid-1', date: '2026-01-06' })
+      ]),
+      { onConflict: 'habit_id,date' }
+    )
+  })
+
+  it('imports as distinct separate habit when resolution is "separate"', async () => {
+    mockUpsert.mockResolvedValue({ error: null })
+
+    const existingCloud: Habit = {
+      id: 'cloud-uuid-1',
+      name: 'Running',
+      emoji: '🏃',
+      color: '#ef4444',
+      createdAt: '2026-01-01T00:00:00Z'
+    }
+
+    const localHabit: Habit = {
+      id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22',
+      name: 'Running',
+      emoji: '🏃',
+      color: '#ef4444',
+      createdAt: '2026-01-02T00:00:00Z'
+    }
+
+    const completions = {
+      'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22': ['2026-01-05']
+    }
+
+    const resolutions = {
+      'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22': 'separate' as const
+    }
+
+    const result = await repo.uploadMigrationData([localHabit], completions, resolutions, [
+      existingCloud
+    ])
+
+    expect(result.mergedHabits).toBe(0)
+    expect(result.uploadedHabits).toBe(1)
+    expect(result.uploadedCompletions).toBe(1)
+
+    // Habit upsert must be called with local habit's own ID
+    expect(mockUpsert).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22',
+          name: 'Running'
+        })
+      ],
+      { onConflict: 'id' }
+    )
   })
 })

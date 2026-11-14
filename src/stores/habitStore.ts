@@ -18,6 +18,12 @@ import { generateUUID } from '@/utils/uuid'
 
 export type SyncStatus = 'synced' | 'syncing' | 'error'
 
+export interface MigrationConflict {
+  localHabit: Habit
+  cloudHabit: Habit
+  resolution: 'merge' | 'separate'
+}
+
 export interface HabitStoreState {
   habits: Habit[]
   completions: Record<string, string[]> // habitId -> string[] of YYYY-MM-DD
@@ -29,7 +35,10 @@ export interface HabitStoreState {
     habits: Habit[]
     completionsCount: number
   } | null
+  migrationHasCloudData: boolean
+  migrationConflicts: MigrationConflict[]
   migrationLoading: boolean
+  hasLocalDeviceHabits: boolean
 }
 
 function resolveRepository(
@@ -56,7 +65,10 @@ export const useHabitStore = defineStore('habit', {
     syncError: null,
     migrationPromptOpen: false,
     localMigrationCandidate: null,
-    migrationLoading: false
+    migrationHasCloudData: false,
+    migrationConflicts: [],
+    migrationLoading: false,
+    hasLocalDeviceHabits: false
   }),
 
   getters: {
@@ -378,18 +390,23 @@ export const useHabitStore = defineStore('habit', {
     // First-Login Migration
     // -----------------------------------------------------------------------
 
-    async checkMigrationNeeded(): Promise<void> {
+    async checkMigrationNeeded(force = false): Promise<void> {
       const authStore = useAuthStore()
       if (!authStore.isAuthenticated || !authStore.user) return
 
-      const dismissedKey = `migration_dismissed_${authStore.user.id}`
-      if (typeof window !== 'undefined' && localStorage.getItem(dismissedKey)) {
-        return
+      const userId = authStore.user.id
+      const dismissedKey = `migration_dismissed_${userId}`
+      const postponedKey = `migration_postponed_${userId}`
+
+      if (!force && typeof window !== 'undefined') {
+        if (localStorage.getItem(dismissedKey)) return
+        if (sessionStorage.getItem(postponedKey)) return
       }
 
       try {
         const localHabits = await localHabitRepository.getHabits()
         const realHabits = localHabits.filter((h) => !h.isDemo)
+        this.hasLocalDeviceHabits = realHabits.length > 0
 
         if (realHabits.length > 0) {
           const localCompletions = await localHabitRepository.getCompletions()
@@ -405,34 +422,84 @@ export const useHabitStore = defineStore('habit', {
             habits: realHabits,
             completionsCount
           }
+
+          // Check if user already has cloud habits
+          let cloudHabits: Habit[] = []
+          try {
+            cloudHabits = await supabaseHabitRepository.getHabits()
+          } catch {
+            // In unmocked tests, offline, or fallback scenario, check cache
+            cloudHabits = (await supabaseHabitRepository.getCachedHabits()) || []
+          }
+          this.migrationHasCloudData = cloudHabits.length > 0
+
+          // Detect matching habit names between local and cloud (where IDs differ)
+          const conflicts: MigrationConflict[] = []
+          for (const local of realHabits) {
+            const matchingCloud = cloudHabits.find(
+              (c) =>
+                c.name.trim().toLowerCase() === local.name.trim().toLowerCase() && c.id !== local.id
+            )
+            if (matchingCloud) {
+              conflicts.push({
+                localHabit: local,
+                cloudHabit: matchingCloud,
+                resolution: 'separate' // Safe default: do not auto-merge
+              })
+            }
+          }
+          this.migrationConflicts = conflicts
           this.migrationPromptOpen = true
+        } else {
+          this.migrationPromptOpen = false
+          this.localMigrationCandidate = null
+          this.migrationConflicts = []
         }
       } catch {
         // Non-blocking if reading local fails
       }
     },
 
-    async executeMigration(): Promise<void> {
+    async openMigrationModalManually(): Promise<void> {
+      await this.checkMigrationNeeded(true)
+    },
+
+    async executeMigration(resolutions?: Record<string, 'merge' | 'separate'>): Promise<void> {
       if (!this.localMigrationCandidate) return
 
       this.migrationLoading = true
       try {
         const localCompletions = await localHabitRepository.getCompletions()
+
+        // Build effective resolutions map
+        const effectiveResolutions: Record<string, 'merge' | 'separate'> = {
+          ...resolutions
+        }
+        for (const conflict of this.migrationConflicts) {
+          if (!effectiveResolutions[conflict.localHabit.id]) {
+            effectiveResolutions[conflict.localHabit.id] = conflict.resolution
+          }
+        }
+
         await supabaseHabitRepository.uploadMigrationData(
           this.localMigrationCandidate.habits,
-          localCompletions
+          localCompletions,
+          effectiveResolutions
         )
 
         // Clear local storage habits only after upload confirms successful
         await localHabitRepository.clearAll()
+        this.hasLocalDeviceHabits = false
 
         const authStore = useAuthStore()
         if (authStore.user && typeof window !== 'undefined') {
           localStorage.setItem(`migration_dismissed_${authStore.user.id}`, 'true')
+          sessionStorage.removeItem(`migration_postponed_${authStore.user.id}`)
         }
 
         this.migrationPromptOpen = false
         this.localMigrationCandidate = null
+        this.migrationConflicts = []
 
         // Sync with newly migrated cloud data
         await this.syncFromCloud(supabaseHabitRepository)
@@ -445,17 +512,37 @@ export const useHabitStore = defineStore('habit', {
       }
     },
 
-    dismissMigration(startEmpty: boolean): void {
+    async keepCloudData(): Promise<void> {
       const authStore = useAuthStore()
-      if (authStore.user && typeof window !== 'undefined' && startEmpty) {
+      if (authStore.user && typeof window !== 'undefined') {
         localStorage.setItem(`migration_dismissed_${authStore.user.id}`, 'true')
       }
       this.migrationPromptOpen = false
       this.localMigrationCandidate = null
+      this.migrationConflicts = []
+
+      // Immediately load existing cloud data
+      await this.syncFromCloud(supabaseHabitRepository)
+    },
+
+    async decideLater(): Promise<void> {
+      const authStore = useAuthStore()
+      if (authStore.user && typeof window !== 'undefined') {
+        sessionStorage.setItem(`migration_postponed_${authStore.user.id}`, 'true')
+      }
+      this.migrationPromptOpen = false
+      this.localMigrationCandidate = null
+      this.migrationConflicts = []
+
+      // Immediately load existing cloud data for current session
+      await this.syncFromCloud(supabaseHabitRepository)
+    },
+
+    async dismissMigration(startEmpty: boolean): Promise<void> {
       if (startEmpty) {
-        this.habits = []
-        this.completions = {}
-        this.syncStatus = 'synced'
+        await this.keepCloudData()
+      } else {
+        await this.decideLater()
       }
     },
 
