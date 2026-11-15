@@ -7,6 +7,7 @@ import SettingsView from '@/views/SettingsView.vue'
 import { useHabitStore } from '@/stores/habitStore'
 import { useAuthStore } from '@/stores/authStore'
 import { InMemoryStorageService } from '@/services/storage/InMemoryStorageService'
+import { localHabitRepository } from '@/services/repository/LocalHabitRepository'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -83,6 +84,42 @@ describe('SettingsView.vue', () => {
     await wrapper.vm.$nextTick()
 
     expect(deleteSpy).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('renders "Import device habits" button when authenticated and local habits exist', async () => {
+    const authStore = useAuthStore()
+    authStore.user = { id: 'u-1', email: 'user@example.com' } as unknown as User
+
+    vi.spyOn(localHabitRepository, 'getHabits').mockResolvedValueOnce([
+      {
+        id: 'loc-1',
+        name: 'Device Habit',
+        emoji: '📱',
+        color: '#6366f1',
+        createdAt: '2026-01-01',
+        isDemo: false
+      }
+    ])
+
+    const habitStore = useHabitStore()
+    const openModalSpy = vi.spyOn(habitStore, 'openMigrationModalManually').mockResolvedValueOnce()
+
+    const wrapper = mountSettings()
+    // Wait for onMounted async call
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('Local Device Habits')
+    expect(wrapper.text()).toContain('Found 1 unmigrated habit(s) on this browser.')
+
+    const importBtn = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('Import device habits'))
+    expect(importBtn).toBeDefined()
+    await importBtn?.trigger('click')
+
+    expect(openModalSpy).toHaveBeenCalled()
     wrapper.unmount()
   })
 

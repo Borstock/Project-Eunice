@@ -1,12 +1,26 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useHabitStore } from '@/stores/habitStore'
 import { useAuthStore } from '@/stores/authStore'
+import { localHabitRepository } from '@/services/repository/LocalHabitRepository'
 
 const router = useRouter()
 const habitStore = useHabitStore()
 const authStore = useAuthStore()
+
+const localHabitsCount = ref(0)
+
+onMounted(async () => {
+  if (authStore.isAuthenticated) {
+    try {
+      const localHabits = await localHabitRepository.getHabits()
+      localHabitsCount.value = localHabits.filter((h) => !h.isDemo).length
+    } catch {
+      localHabitsCount.value = 0
+    }
+  }
+})
 
 // ── confirmation dialog state ──────────────────────────────────────────────
 type DialogAction = 'load' | 'remove' | 'deleteCloud' | null
@@ -141,6 +155,26 @@ const confirmButtonText = computed(() => {
             <span>🗑️</span>
             Delete all my cloud data
           </button>
+        </div>
+
+        <!-- Manual device migration trigger if local habits exist -->
+        <div v-if="localHabitsCount > 0" class="pt-3 border-t border-gray-100 dark:border-gray-800">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-sm font-medium text-gray-900 dark:text-white">Local Device Habits</p>
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                Found {{ localHabitsCount }} unmigrated habit(s) on this browser.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors"
+              @click="habitStore.openMigrationModalManually"
+            >
+              <span>📲</span>
+              Import device habits
+            </button>
+          </div>
         </div>
       </div>
 
