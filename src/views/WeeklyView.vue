@@ -2,14 +2,39 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useHabitStore } from '@/stores/habitStore'
+import { useAuthStore } from '@/stores/authStore'
 import WeeklyMatrix from '@/components/calendar/WeeklyMatrix.vue'
 
 const habitStore = useHabitStore()
+const authStore = useAuthStore()
 const habits = computed(() => habitStore.activeHabits)
 </script>
 
 <template>
   <div class="space-y-6 max-w-3xl mx-auto">
+    <!-- Visitor Demo Banner -->
+    <div
+      v-if="!authStore.isAuthenticated"
+      class="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/60 text-indigo-900 dark:text-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+      role="status"
+    >
+      <div class="flex items-center space-x-2.5">
+        <span class="text-xl">📊</span>
+        <div class="text-xs sm:text-sm">
+          <strong class="font-semibold">Visitor Demo Mode:</strong>
+          <span> Viewing 7-day demo consistency. Sign in to track and record daily progress.</span>
+        </div>
+      </div>
+      <div class="flex items-center space-x-2 shrink-0">
+        <RouterLink
+          to="/login"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-sm"
+        >
+          Sign in
+        </RouterLink>
+      </div>
+    </div>
+
     <!-- Header -->
     <div class="flex items-center justify-between">
       <div>
@@ -46,10 +71,18 @@ const habits = computed(() => habitStore.activeHabits)
         Once you create habits, your 7-day consistency calendar will appear here.
       </p>
       <RouterLink
+        v-if="authStore.isAuthenticated"
         to="/habits"
         class="inline-flex px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-500/20 transition-all"
       >
         Create Habits
+      </RouterLink>
+      <RouterLink
+        v-else
+        to="/login"
+        class="inline-flex px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-500/20 transition-all"
+      >
+        Sign in to create habits
       </RouterLink>
     </div>
 

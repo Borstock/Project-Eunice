@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useHabitStore } from '@/stores/habitStore'
+import { useAuthStore } from '@/stores/authStore'
 import { getPastDates, getTodayDateString, getShortDayName, getDayNumber } from '@/utils/date'
 
 const habitStore = useHabitStore()
+const authStore = useAuthStore()
 
 const todayStr = getTodayDateString()
 const last7Days = computed(() => getPastDates(7, todayStr))
@@ -15,6 +17,7 @@ function isDateCompleted(habitId: string, dateStr: string): boolean {
 }
 
 function toggleDate(habitId: string, dateStr: string) {
+  if (!authStore.isAuthenticated) return
   habitStore.toggleCompletion(habitId, dateStr)
 }
 
@@ -125,13 +128,19 @@ const weeklyCompletionRate = computed(() => {
               >
                 <button
                   type="button"
+                  :disabled="!authStore.isAuthenticated"
                   class="w-8 h-8 mx-auto rounded-xl flex items-center justify-center text-xs transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-indigo-500 dark:focus:ring-offset-gray-900 active:scale-90"
-                  :class="
+                  :class="[
                     isDateCompleted(habit.id, d)
                       ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25'
-                      : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-transparent'
+                      : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-transparent',
+                    !authStore.isAuthenticated ? 'cursor-not-allowed opacity-75' : ''
+                  ]"
+                  :title="
+                    authStore.isAuthenticated
+                      ? `Toggle ${habit.name} for ${d}`
+                      : 'Sign in to toggle completions'
                   "
-                  :title="`Toggle ${habit.name} for ${d}`"
                   @click="toggleDate(habit.id, d)"
                 >
                   <svg

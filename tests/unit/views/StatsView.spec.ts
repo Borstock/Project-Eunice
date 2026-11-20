@@ -4,7 +4,6 @@ import { setActivePinia, createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import StatsView from '@/views/StatsView.vue'
 import { useHabitStore } from '@/stores/habitStore'
-import { InMemoryStorageService } from '@/services/storage/InMemoryStorageService'
 
 vi.mock('vue-chartjs', () => ({
   Bar: {
@@ -42,28 +41,12 @@ describe('StatsView.vue', () => {
 
     expect(wrapper.text()).toContain('Statistics')
     expect(wrapper.text()).toContain('No habit history yet')
-    expect(wrapper.text()).toContain('Load demo data')
-  })
-
-  it('clicking "Load demo data" in empty state populates habits and history', async () => {
-    const store = useHabitStore()
-    const wrapper = mountStats()
-
-    const loadBtn = wrapper.find('button')
-    expect(loadBtn.text()).toContain('Load demo data')
-
-    await loadBtn.trigger('click')
-
-    // Store now has demo data
-    expect(store.habits.length).toBeGreaterThan(0)
-    expect(wrapper.text()).toContain('30-Day Rate')
-    expect(wrapper.text()).toContain('Habit Breakdown')
+    expect(wrapper.text()).toContain('Go to Today')
   })
 
   it('renders data state with summary cards, charts, and breakdown table', async () => {
     const store = useHabitStore()
-    const storage = new InMemoryStorageService()
-    store.loadDemoData(storage)
+    await store.initStore()
 
     const wrapper = mountStats()
     await wrapper.vm.$nextTick()
@@ -90,8 +73,7 @@ describe('StatsView.vue', () => {
 
   it('supports filtering by a specific habit', async () => {
     const store = useHabitStore()
-    const storage = new InMemoryStorageService()
-    store.loadDemoData(storage)
+    await store.initStore()
 
     const wrapper = mountStats()
     await wrapper.vm.$nextTick()

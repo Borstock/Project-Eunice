@@ -3,7 +3,6 @@ import { onMounted, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import AppNavbar from '@/components/layout/AppNavbar.vue'
 import AppFooter from '@/components/layout/AppFooter.vue'
-import MigrationModal from '@/components/common/MigrationModal.vue'
 import { useHabitStore } from '@/stores/habitStore'
 import { useAuthStore } from '@/stores/authStore'
 import { useSettingsStore } from '@/stores/settingsStore'
@@ -40,6 +39,5 @@ watch(
       <RouterView />
     </div>
     <AppFooter />
-    <MigrationModal />
   </div>
 </template>

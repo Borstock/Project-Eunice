@@ -6,8 +6,8 @@ import type { User } from '@supabase/supabase-js'
 import SettingsView from '@/views/SettingsView.vue'
 import { useHabitStore } from '@/stores/habitStore'
 import { useAuthStore } from '@/stores/authStore'
-import { InMemoryStorageService } from '@/services/storage/InMemoryStorageService'
-import { localHabitRepository } from '@/services/repository/LocalHabitRepository'
+import { STORAGE_PREFIX } from '@/config/env'
+import * as legacyDataService from '@/services/storage/legacyDataService'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -32,13 +32,16 @@ function mountSettings() {
 describe('SettingsView.vue', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    localStorage.clear()
+    sessionStorage.clear()
+    vi.restoreAllMocks()
   })
 
-  it('renders the Settings heading and account section in guest mode', () => {
+  it('renders the Settings heading and account section in visitor mode', () => {
     const wrapper = mountSettings()
     expect(wrapper.text()).toContain('Settings')
     expect(wrapper.text()).toContain('Account & Cloud Sync')
-    expect(wrapper.text()).toContain('Using local data only')
+    expect(wrapper.text()).toContain('Visitor Demo Mode')
     expect(wrapper.text()).toContain('Create free account')
     expect(wrapper.text()).toContain('Sign in')
     wrapper.unmount()
@@ -87,146 +90,81 @@ describe('SettingsView.vue', () => {
     wrapper.unmount()
   })
 
-  it('renders "Import device habits" button when authenticated and local habits exist', async () => {
-    const authStore = useAuthStore()
-    authStore.user = { id: 'u-1', email: 'user@example.com' } as unknown as User
-
-    vi.spyOn(localHabitRepository, 'getHabits').mockResolvedValueOnce([
-      {
-        id: 'loc-1',
-        name: 'Device Habit',
-        emoji: '📱',
-        color: '#6366f1',
-        createdAt: '2026-01-01',
-        isDemo: false
-      }
-    ])
-
-    const habitStore = useHabitStore()
-    const openModalSpy = vi.spyOn(habitStore, 'openMigrationModalManually').mockResolvedValueOnce()
-
+  it('does NOT render legacy data section when no legacy data exists', () => {
     const wrapper = mountSettings()
-    // Wait for onMounted async call
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    await wrapper.vm.$nextTick()
-
-    expect(wrapper.text()).toContain('Local Device Habits')
-    expect(wrapper.text()).toContain('Found 1 unmigrated habit(s) on this browser.')
-
-    const importBtn = wrapper
-      .findAll('button')
-      .find((b) => b.text().includes('Import device habits'))
-    expect(importBtn).toBeDefined()
-    await importBtn?.trigger('click')
-
-    expect(openModalSpy).toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="legacy-data-section"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Legacy Browser Data')
     wrapper.unmount()
   })
 
-  it('shows "Load demo data" button when no demo data is loaded', () => {
-    const wrapper = mountSettings()
-    const buttons = wrapper.findAll('button')
-    const loadBtn = buttons.find((b) => b.text().includes('Load demo data'))
-    expect(loadBtn).toBeDefined()
-    wrapper.unmount()
-  })
-
-  it('"Load demo data" button is disabled when demo data is already present', async () => {
-    const store = useHabitStore()
-    store.loadDemoData(new InMemoryStorageService())
-
-    const wrapper = mountSettings()
-    await wrapper.vm.$nextTick()
-
-    const loadBtn = wrapper.findAll('button').find((b) => b.text().includes('Load demo data'))
-    expect(loadBtn?.element.hasAttribute('disabled')).toBe(true)
-    wrapper.unmount()
-  })
-
-  it('shows confirmation dialog in document.body when "Load demo data" is clicked', async () => {
-    const wrapper = mountSettings()
-    const loadBtn = wrapper.findAll('button').find((b) => b.text().includes('Load demo data'))
-    await loadBtn?.trigger('click')
-    await wrapper.vm.$nextTick()
-
-    expect(document.body.textContent).toContain('Load demo data?')
-    expect(document.body.textContent).toContain('Cancel')
-    wrapper.unmount()
-  })
-
-  it('closes the dialog without loading when Cancel is clicked', async () => {
-    const store = useHabitStore()
-    const wrapper = mountSettings()
-
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text().includes('Load demo data'))
-      ?.trigger('click')
-    await wrapper.vm.$nextTick()
-
-    const cancelBtn = Array.from(document.body.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === 'Cancel'
+  it('renders legacy data section when personal local habits exist', async () => {
+    localStorage.setItem(
+      `${STORAGE_PREFIX}habits`,
+      JSON.stringify([
+        { id: 'leg-1', name: 'Legacy Habit', emoji: '⭐', color: '#123456', isDemo: false }
+      ])
     )
-    cancelBtn?.click()
-    await wrapper.vm.$nextTick()
-
-    expect(store.habits.filter((h) => h.isDemo)).toHaveLength(0)
-    expect(document.body.textContent).not.toContain('Load demo data?')
-    wrapper.unmount()
-  })
-
-  it('loads demo data when Load is confirmed', async () => {
-    const store = useHabitStore()
-    const wrapper = mountSettings()
-
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text().includes('Load demo data'))
-      ?.trigger('click')
-    await wrapper.vm.$nextTick()
-
-    const loadConfirm = Array.from(document.body.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === 'Load'
+    localStorage.setItem(
+      `${STORAGE_PREFIX}completions`,
+      JSON.stringify({ 'leg-1': ['2026-01-01'] })
     )
-    loadConfirm?.click()
-    await wrapper.vm.$nextTick()
-
-    expect(store.habits.filter((h) => h.isDemo)).toHaveLength(5)
-    wrapper.unmount()
-  })
-
-  it('shows "Remove demo data" button when demo data is loaded', async () => {
-    const store = useHabitStore()
-    store.loadDemoData(new InMemoryStorageService())
 
     const wrapper = mountSettings()
     await wrapper.vm.$nextTick()
 
-    const removeBtn = wrapper.findAll('button').find((b) => b.text().includes('Remove demo data'))
-    expect(removeBtn).toBeDefined()
+    expect(wrapper.find('[data-testid="legacy-data-section"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Legacy Browser Data')
+    expect(wrapper.text()).toContain('Found 1 habit(s)')
+    expect(wrapper.text()).toContain('1 completion record(s)')
     wrapper.unmount()
   })
 
-  it('removes demo data when Remove is confirmed', async () => {
-    const store = useHabitStore()
-    store.loadDemoData(new InMemoryStorageService())
-
-    const wrapper = mountSettings()
-    await wrapper.vm.$nextTick()
-
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text().includes('Remove demo data'))
-      ?.trigger('click')
-    await wrapper.vm.$nextTick()
-
-    const removeConfirm = Array.from(document.body.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === 'Remove'
+  it('triggers exportLegacyDataAsJson when Export JSON backup is clicked', async () => {
+    localStorage.setItem(
+      `${STORAGE_PREFIX}habits`,
+      JSON.stringify([{ id: 'leg-1', name: 'Legacy Habit', isDemo: false }])
     )
-    removeConfirm?.click()
+    const exportSpy = vi.spyOn(legacyDataService, 'exportLegacyDataAsJson').mockReturnValueOnce({
+      success: true
+    })
+
+    const wrapper = mountSettings()
     await wrapper.vm.$nextTick()
 
-    expect(store.habits.filter((h) => h.isDemo)).toHaveLength(0)
+    const exportBtn = wrapper.findAll('button').find((b) => b.text().includes('Export JSON backup'))
+    expect(exportBtn).toBeDefined()
+
+    await exportBtn?.trigger('click')
+    expect(exportSpy).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('confirms and deletes legacy data when confirmed', async () => {
+    localStorage.setItem(
+      `${STORAGE_PREFIX}habits`,
+      JSON.stringify([{ id: 'leg-1', name: 'Legacy Habit', isDemo: false }])
+    )
+    const wrapper = mountSettings()
+    await wrapper.vm.$nextTick()
+
+    const deleteBtn = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('Delete legacy local data'))
+    expect(deleteBtn).toBeDefined()
+
+    await deleteBtn?.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    expect(document.body.textContent).toContain('Delete legacy local data?')
+
+    const confirmBtn = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Delete local data'
+    )
+    confirmBtn?.click()
+    await wrapper.vm.$nextTick()
+
+    expect(localStorage.getItem(`${STORAGE_PREFIX}habits`)).toBeNull()
+    expect(wrapper.find('[data-testid="legacy-data-section"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

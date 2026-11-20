@@ -14,16 +14,31 @@ describe('HabitsView.vue', () => {
   })
 
   it('renders empty state when there are no habits', () => {
-    const wrapper = mount(HabitsView)
+    const wrapper = mount(HabitsView, {
+      global: {
+        stubs: {
+          RouterLink: {
+            template: '<a><slot /></a>'
+          }
+        }
+      }
+    })
     expect(wrapper.text()).toContain('No habits yet')
-    expect(wrapper.text()).toContain('Create your first habit')
   })
 
   it('renders list of habits when present', () => {
     const store = useHabitStore()
     store.createHabit({ name: 'Reading', emoji: '📚', color: '#8b5cf6' }, storage)
 
-    const wrapper = mount(HabitsView)
+    const wrapper = mount(HabitsView, {
+      global: {
+        stubs: {
+          RouterLink: {
+            template: '<a><slot /></a>'
+          }
+        }
+      }
+    })
     expect(wrapper.text()).toContain('Reading')
     expect(wrapper.text()).toContain('📚')
   })

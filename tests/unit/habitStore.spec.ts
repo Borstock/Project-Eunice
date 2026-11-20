@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useHabitStore } from '@/stores/habitStore'
 import { InMemoryStorageService } from '@/services/storage/InMemoryStorageService'
+import type { IHabitRepository } from '@/services/repository/IHabitRepository'
 import { getTodayDateString, getPreviousDayString } from '@/utils/date'
 
 describe('useHabitStore', () => {
@@ -119,5 +120,148 @@ describe('useHabitStore', () => {
     expect(store.habits.length).toBe(1)
     expect(store.habits[0]?.name).toBe('Existing')
     expect(store.completions['h1']).toEqual(['2026-01-01'])
+  })
+
+  describe('Visitor / Demo Mode', () => {
+    it('visitor initStore() loads in-memory demo habits and completions', async () => {
+      const store = useHabitStore()
+      localStorage.clear()
+
+      await store.initStore()
+
+      expect(store.habits.length).toBe(5)
+      expect(store.habits.every((h) => h.isDemo)).toBe(true)
+      expect(Object.keys(store.completions).length).toBeGreaterThan(0)
+      expect(store.syncStatus).toBe('synced')
+      expect(store.syncError).toBeNull()
+
+      // Verify no persistence to localStorage
+      expect(localStorage.getItem('habit_tracker_habits')).toBeNull()
+    })
+
+    it('blocks createHabit in visitor mode without authentication', () => {
+      const store = useHabitStore()
+      store.initStore()
+      const initialCount = store.habits.length
+
+      expect(() => {
+        store.createHabit({ name: 'Hacker Habit', emoji: '💻', color: '#000000' })
+      }).toThrow('Authentication required')
+
+      expect(store.habits.length).toBe(initialCount)
+      expect(store.syncStatus).toBe('error')
+    })
+
+    it('blocks updateHabit in visitor mode without authentication', async () => {
+      const store = useHabitStore()
+      await store.initStore()
+      const firstHabit = store.habits[0]!
+
+      expect(() => {
+        store.updateHabit(firstHabit.id, { name: 'Changed Name' })
+      }).toThrow('Authentication required')
+
+      expect(store.habits[0]?.name).toBe(firstHabit.name)
+      expect(store.syncStatus).toBe('error')
+    })
+
+    it('blocks deleteHabit in visitor mode without authentication', async () => {
+      const store = useHabitStore()
+      await store.initStore()
+      const firstHabit = store.habits[0]!
+      const initialCount = store.habits.length
+
+      expect(() => {
+        store.deleteHabit(firstHabit.id)
+      }).toThrow('Authentication required')
+
+      expect(store.habits.length).toBe(initialCount)
+      expect(store.syncStatus).toBe('error')
+    })
+
+    it('blocks toggleCompletion in visitor mode without authentication', async () => {
+      const store = useHabitStore()
+      await store.initStore()
+      const firstHabit = store.habits[0]!
+      const today = getTodayDateString()
+      const initialState = store.isCompletedOnDate(firstHabit.id, today)
+
+      expect(() => {
+        store.toggleCompletion(firstHabit.id, today)
+      }).toThrow('Authentication required')
+
+      expect(store.isCompletedOnDate(firstHabit.id, today)).toBe(initialState)
+      expect(store.syncStatus).toBe('error')
+    })
+  })
+
+  describe('Optimistic update rollback on persistence failure', () => {
+    it('rolls back createHabit if storage throws', async () => {
+      const failingStorage = {
+        saveHabit: () => Promise.reject(new Error('Network error')),
+        getHabits: () => Promise.resolve([]),
+        getCompletions: () => Promise.resolve({})
+      } as unknown as IHabitRepository
+      const store = useHabitStore()
+      store.habits = []
+
+      store.createHabit({ name: 'Temp', emoji: '⚡', color: '#ff0000' }, failingStorage)
+
+      // Allow background rejection to settle
+      await new Promise((resolve) => setTimeout(resolve, 10))
+
+      expect(store.habits.length).toBe(0)
+      expect(store.syncStatus).toBe('error')
+      expect(store.syncError).toBe('Network error')
+    })
+
+    it('rolls back updateHabit if storage throws', async () => {
+      const failingStorage = {
+        updateHabit: () => Promise.reject(new Error('Update failed'))
+      } as unknown as IHabitRepository
+      const store = useHabitStore()
+      const habit = {
+        id: 'h-orig',
+        name: 'Original',
+        emoji: '⭐',
+        color: '#123456',
+        createdAt: '2026-01-01'
+      }
+      store.habits = [{ ...habit }]
+
+      store.updateHabit('h-orig', { name: 'New Name' }, failingStorage)
+
+      // Allow background rejection to settle
+      await new Promise((resolve) => setTimeout(resolve, 10))
+
+      expect(store.habits[0]?.name).toBe('Original')
+      expect(store.syncStatus).toBe('error')
+    })
+
+    it('rolls back deleteHabit if storage throws', async () => {
+      const failingStorage = {
+        deleteHabit: () => Promise.reject(new Error('Delete failed'))
+      } as unknown as IHabitRepository
+      const store = useHabitStore()
+      const habit = {
+        id: 'h-del',
+        name: 'To Delete',
+        emoji: '🗑️',
+        color: '#123456',
+        createdAt: '2026-01-01'
+      }
+      store.habits = [{ ...habit }]
+      store.completions = { 'h-del': ['2026-01-01'] }
+
+      store.deleteHabit('h-del', failingStorage)
+
+      // Allow background rejection to settle
+      await new Promise((resolve) => setTimeout(resolve, 10))
+
+      expect(store.habits.length).toBe(1)
+      expect(store.habits[0]?.name).toBe('To Delete')
+      expect(store.completions['h-del']).toEqual(['2026-01-01'])
+      expect(store.syncStatus).toBe('error')
+    })
   })
 })

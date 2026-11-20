@@ -14,7 +14,7 @@ describe('App root component', () => {
   it('renders navbar, footer and router-view', () => {
     const wrapper = mount(App, {
       global: {
-        stubs: ['RouterView', 'AppNavbar', 'AppFooter', 'MigrationModal']
+        stubs: ['RouterView', 'AppNavbar', 'AppFooter']
       }
     })
     expect(wrapper.exists()).toBe(true)
@@ -29,7 +29,7 @@ describe('App root component', () => {
 
     mount(App, {
       global: {
-        stubs: ['RouterView', 'AppNavbar', 'AppFooter', 'MigrationModal']
+        stubs: ['RouterView', 'AppNavbar', 'AppFooter']
       }
     })
 

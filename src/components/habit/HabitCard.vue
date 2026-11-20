@@ -6,6 +6,7 @@ defineProps<{
   habit: Habit
   isCompleted: boolean
   streak: number
+  readOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -51,14 +52,17 @@ const emit = defineEmits<{
     <!-- Completion Checkbox / Toggle Button -->
     <button
       type="button"
+      :disabled="readOnly"
       class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border-2 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-900 active:scale-95"
-      :class="
+      :class="[
         isCompleted
           ? 'bg-emerald-500 border-emerald-500 text-white shadow-md shadow-emerald-500/25'
-          : 'border-gray-300 dark:border-gray-700 hover:border-emerald-500 dark:hover:border-emerald-500 bg-white dark:bg-gray-800 text-transparent'
-      "
+          : 'border-gray-300 dark:border-gray-700 hover:border-emerald-500 dark:hover:border-emerald-500 bg-white dark:bg-gray-800 text-transparent',
+        readOnly ? 'cursor-not-allowed opacity-75' : ''
+      ]"
       :aria-label="isCompleted ? `Mark ${habit.name} incomplete` : `Mark ${habit.name} complete`"
-      @click="emit('toggle')"
+      :title="readOnly ? 'Sign in to complete habits' : undefined"
+      @click="readOnly ? undefined : emit('toggle')"
     >
       <svg
         class="w-6 h-6 stroke-[3] transition-transform duration-200"

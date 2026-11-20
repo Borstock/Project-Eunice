@@ -1,8 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { setActivePinia, createPinia } from 'pinia'
+import { describe, it, expect } from 'vitest'
 import { generateDemoData, DEMO_HABITS } from '@/utils/demoGenerator'
-import { useHabitStore } from '@/stores/habitStore'
-import { InMemoryStorageService } from '@/services/storage/InMemoryStorageService'
+import { getDemoData } from '@/services/demo/demoDataProvider'
 import { formatDateToIso } from '@/utils/date'
 
 // Fixed anchor date for determinism — always the same regardless of when the tests run
@@ -137,87 +135,20 @@ describe('generateDemoData', () => {
   })
 })
 
-// ── Store action tests ───────────────────────────────────────────────────────
+// ── Demo Provider tests ──────────────────────────────────────────────────────
 
-describe('habitStore demo actions', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
+describe('demoDataProvider', () => {
+  it('returns 5 demo habits flagged isDemo', () => {
+    const demo = getDemoData()
+    expect(demo.habits).toHaveLength(5)
+    expect(demo.habits.every((h) => h.isDemo)).toBe(true)
   })
 
-  it('loadDemoData adds 5 demo habits without touching real habits', () => {
-    const store = useHabitStore()
-    const storage = new InMemoryStorageService()
-
-    store.createHabit({ name: 'Real Habit', emoji: '🌟', color: '#000' }, storage)
-    expect(store.habits).toHaveLength(1)
-
-    store.loadDemoData(storage)
-
-    expect(store.habits).toHaveLength(6)
-    expect(store.habits.filter((h) => h.isDemo)).toHaveLength(5)
-    expect(store.habits.filter((h) => !h.isDemo)).toHaveLength(1)
-    expect(store.habits.find((h) => !h.isDemo)?.name).toBe('Real Habit')
-  })
-
-  it('loadDemoData is idempotent — calling twice does not duplicate demo habits', () => {
-    const store = useHabitStore()
-    const storage = new InMemoryStorageService()
-
-    store.loadDemoData(storage)
-    store.loadDemoData(storage)
-
-    expect(store.habits.filter((h) => h.isDemo)).toHaveLength(5)
-  })
-
-  it('removeDemoData deletes only demo habits and their completions', () => {
-    const store = useHabitStore()
-    const storage = new InMemoryStorageService()
-
-    store.createHabit({ name: 'Real Habit', emoji: '🌟', color: '#000' }, storage)
-    store.loadDemoData(storage)
-    expect(store.habits).toHaveLength(6)
-
-    store.removeDemoData(storage)
-
-    expect(store.habits).toHaveLength(1)
-    expect(store.habits[0]?.name).toBe('Real Habit')
-
-    for (const dh of DEMO_HABITS) {
-      expect(store.completions[dh.id]).toBeUndefined()
+  it('provides completions for each demo habit', () => {
+    const demo = getDemoData()
+    for (const h of demo.habits) {
+      expect(demo.completions[h.id]).toBeDefined()
+      expect(demo.completions[h.id]!.length).toBeGreaterThan(0)
     }
-  })
-
-  it('removeDemoData on a store with no demo data is a no-op', () => {
-    const store = useHabitStore()
-    const storage = new InMemoryStorageService()
-
-    store.createHabit({ name: 'Real Habit', emoji: '🌟', color: '#000' }, storage)
-    store.removeDemoData(storage)
-
-    expect(store.habits).toHaveLength(1)
-  })
-
-  it('hasDemoData returns false before loading and true after', () => {
-    const store = useHabitStore()
-    const storage = new InMemoryStorageService()
-
-    expect(store.hasDemoData()).toBe(false)
-    store.loadDemoData(storage)
-    expect(store.hasDemoData()).toBe(true)
-    store.removeDemoData(storage)
-    expect(store.hasDemoData()).toBe(false)
-  })
-
-  it('real habit completions are preserved after removeDemoData', () => {
-    const store = useHabitStore()
-    const storage = new InMemoryStorageService()
-
-    const real = store.createHabit({ name: 'Real', emoji: '🌟', color: '#000' }, storage)
-    store.toggleCompletion(real.id, '2024-01-01', storage)
-
-    store.loadDemoData(storage)
-    store.removeDemoData(storage)
-
-    expect(store.completions[real.id]).toContain('2024-01-01')
   })
 })

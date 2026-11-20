@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { SupabaseHabitRepository } from '@/services/repository/SupabaseHabitRepository'
-import { InMemoryStorageService } from '@/services/storage/InMemoryStorageService'
 
 const mockSelect = vi.fn()
 const mockEq = vi.fn()
@@ -54,7 +53,7 @@ describe('Data Security & RLS Policy Verification', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    repo = new SupabaseHabitRepository(new InMemoryStorageService())
+    repo = new SupabaseHabitRepository()
   })
 
   describe('Client Query Scoping (Defense in Depth)', () => {

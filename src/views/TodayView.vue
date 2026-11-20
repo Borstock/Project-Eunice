@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useHabitStore } from '@/stores/habitStore'
+import { useAuthStore } from '@/stores/authStore'
 import { getTodayDateString, formatFullDate } from '@/utils/date'
 import HabitCard from '@/components/habit/HabitCard.vue'
 import HabitFormModal from '@/components/habit/HabitFormModal.vue'
 
 const habitStore = useHabitStore()
+const authStore = useAuthStore()
 const isModalOpen = ref(false)
 
 const todayFormatted = computed(() => {
@@ -22,16 +25,49 @@ const allDoneToday = computed(
 )
 
 function handleToggleHabit(habitId: string) {
+  if (!authStore.isAuthenticated) return
   habitStore.toggleCompletion(habitId, getTodayDateString())
 }
 
 function handleSaveHabit(payload: { name: string; emoji: string; color: string }) {
+  if (!authStore.isAuthenticated) return
   habitStore.createHabit(payload)
 }
 </script>
 
 <template>
   <div class="space-y-6 max-w-2xl mx-auto">
+    <!-- Visitor Demo Banner -->
+    <div
+      v-if="!authStore.isAuthenticated"
+      class="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/60 text-indigo-900 dark:text-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+      role="status"
+    >
+      <div class="flex items-center space-x-2.5">
+        <span class="text-xl">👀</span>
+        <div class="text-xs sm:text-sm">
+          <strong class="font-semibold">Visitor Demo Mode:</strong>
+          <span>
+            Exploring sample demo habits. Sign in to track and customize your personal habits.</span
+          >
+        </div>
+      </div>
+      <div class="flex items-center space-x-2 shrink-0">
+        <RouterLink
+          to="/signup"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-sm"
+        >
+          Create account
+        </RouterLink>
+        <RouterLink
+          to="/login"
+          class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 transition-colors"
+        >
+          Sign in
+        </RouterLink>
+      </div>
+    </div>
+
     <!-- Header & Daily Progress -->
     <div class="space-y-3">
       <div class="flex items-center justify-between">
@@ -48,7 +84,9 @@ function handleSaveHabit(payload: { name: string; emoji: string; color: string }
           </h1>
         </div>
 
+        <!-- Add Habit Button (Authenticated only) / Sign In Link (Visitor) -->
         <button
+          v-if="authStore.isAuthenticated"
           type="button"
           class="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-sm shadow-indigo-500/20 transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900"
           @click="isModalOpen = true"
@@ -56,6 +94,14 @@ function handleSaveHabit(payload: { name: string; emoji: string; color: string }
           <span class="text-base leading-none">+</span>
           <span class="hidden sm:inline">Add Habit</span>
         </button>
+        <RouterLink
+          v-else
+          to="/login"
+          class="inline-flex items-center space-x-1 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors"
+        >
+          <span>Sign in to track</span>
+          <span>&rarr;</span>
+        </RouterLink>
       </div>
 
       <!-- Progress Card (visible when habits exist) -->
@@ -112,12 +158,20 @@ function handleSaveHabit(payload: { name: string; emoji: string; color: string }
         today.
       </p>
       <button
+        v-if="authStore.isAuthenticated"
         type="button"
         class="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-500/20 transition-all"
         @click="isModalOpen = true"
       >
         + Add First Habit
       </button>
+      <RouterLink
+        v-else
+        to="/login"
+        class="inline-flex px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-500/20 transition-all"
+      >
+        Sign in to add habits
+      </RouterLink>
     </div>
 
     <!-- Habits Checklist -->
@@ -128,11 +182,17 @@ function handleSaveHabit(payload: { name: string; emoji: string; color: string }
         :habit="habit"
         :is-completed="habit.isCompletedToday"
         :streak="habit.currentStreak"
+        :read-only="!authStore.isAuthenticated"
         @toggle="handleToggleHabit(habit.id)"
       />
     </div>
 
     <!-- Add Habit Modal -->
-    <HabitFormModal :is-open="isModalOpen" @close="isModalOpen = false" @save="handleSaveHabit" />
+    <HabitFormModal
+      v-if="authStore.isAuthenticated"
+      :is-open="isModalOpen"
+      @close="isModalOpen = false"
+      @save="handleSaveHabit"
+    />
   </div>
 </template>
