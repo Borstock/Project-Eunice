@@ -84,38 +84,21 @@ describe('LocalHabitRepository', () => {
     expect(completions['h-1']).toEqual([])
   })
 
-  it('deletes only demo habits and their history', async () => {
-    const realHabit: Habit = {
-      id: 'real-1',
-      name: 'Real Habit',
+  it('clears all habits and completions with clearAll', async () => {
+    const habit: Habit = {
+      id: 'h-1',
+      name: 'Test Habit',
       emoji: '🎯',
       color: '#10b981',
-      createdAt: '2026-01-01T00:00:00Z',
-      isDemo: false
+      createdAt: '2026-01-01T00:00:00Z'
     }
 
-    const demoHabit: Habit = {
-      id: 'demo-1',
-      name: 'Demo Habit',
-      emoji: '🧪',
-      color: '#f59e0b',
-      createdAt: '2026-01-01T00:00:00Z',
-      isDemo: true
-    }
+    await repo.saveHabit(habit)
+    await repo.toggleCompletion('h-1', '2026-01-01', true)
 
-    await repo.saveHabit(realHabit)
-    await repo.saveHabit(demoHabit)
-    await repo.toggleCompletion('real-1', '2026-01-01', true)
-    await repo.toggleCompletion('demo-1', '2026-01-01', true)
-
-    await repo.deleteDemoData()
-
-    const habits = await repo.getHabits()
-    expect(habits).toHaveLength(1)
-    expect(habits[0]?.id).toBe('real-1')
-
-    const completions = await repo.getCompletions()
-    expect(completions['real-1']).toBeDefined()
-    expect(completions['demo-1']).toBeUndefined()
+    expect(await repo.getHabits()).toHaveLength(1)
+    await repo.clearAll()
+    expect(await repo.getHabits()).toHaveLength(0)
+    expect(await repo.getCompletions()).toEqual({})
   })
 })

@@ -25,9 +25,6 @@ export interface IHabitRepository {
   /** Sets all completion dates for a specific habit (used for demo data & batch operations). */
   setCompletions(habitId: string, dates: string[]): Promise<void>
 
-  /** Permanently clears all data for the current user/guest. */
+  /** Permanently clears all data for the current user. */
   clearAll(): Promise<void>
-
-  /** Deletes only records flagged as demo data. */
-  deleteDemoData(): Promise<void>
 }

@@ -189,10 +189,6 @@ const accessibleSummary = computed(() => {
     selectedHabitId.value === 'all' ? `all ${habits.value.length} habits` : `selected habit`
   return `Statistics overview for ${habitFilterText}. Over the last 30 days, your overall completion rate is ${summary.overallRate30}%. Your all-time best streak is ${summary.bestStreak} days. ${summary.habitsOnTrack} habits are currently on track, and ${summary.habitsStruggling} habits are struggling.`
 })
-
-function handleLoadDemoData() {
-  habitStore.loadDemoData()
-}
 </script>
 
 <template>
@@ -234,21 +230,13 @@ function handleLoadDemoData() {
       </div>
       <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">No habit history yet</h3>
       <p class="text-sm text-gray-500 dark:text-gray-400 max-w-md mx-auto mb-6">
-        Track your habits on the Today view or load demo data to explore rich charts, completion
-        rates, and streak analysis immediately.
+        Track your habits on the Today view to explore rich charts, completion rates, and streak
+        analysis.
       </p>
-      <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
-        <button
-          type="button"
-          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          @click="handleLoadDemoData"
-        >
-          <span>🗂️</span>
-          Load demo data
-        </button>
+      <div class="flex items-center justify-center">
         <RouterLink
           to="/today"
-          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+          class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-sm"
         >
           <span>📅</span>
           Go to Today

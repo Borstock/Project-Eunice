@@ -166,17 +166,6 @@ export class LocalHabitRepository implements IHabitRepository {
     await this.storage.removeItem(HABITS_KEY)
     await this.storage.removeItem(COMPLETIONS_KEY)
   }
-
-  async deleteDemoData(): Promise<void> {
-    const habits = await this.getHabits()
-    const demoIds = habits.filter((h) => h.isDemo).map((h) => h.id)
-    const remaining = habits.filter((h) => !h.isDemo)
-    await this.storage.setItem(HABITS_KEY, remaining)
-
-    const completions = await this.getCompletions()
-    demoIds.forEach((id) => delete completions[id])
-    await this.storage.setItem(COMPLETIONS_KEY, completions)
-  }
 }
 
 export const localHabitRepository = new LocalHabitRepository()

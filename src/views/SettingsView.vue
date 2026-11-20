@@ -3,27 +3,54 @@ import { ref, computed, onMounted } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useHabitStore } from '@/stores/habitStore'
 import { useAuthStore } from '@/stores/authStore'
-import { localHabitRepository } from '@/services/repository/LocalHabitRepository'
+import {
+  inspectLegacyData,
+  exportLegacyDataAsJson,
+  deleteLegacyData,
+  type LegacyDataInspection
+} from '@/services/storage/legacyDataService'
 
 const router = useRouter()
 const habitStore = useHabitStore()
 const authStore = useAuthStore()
 
-const localHabitsCount = ref(0)
+// ── legacy data state ──────────────────────────────────────────────────────
+const legacyInfo = ref<LegacyDataInspection>({
+  hasLegacyData: false,
+  habitCount: 0,
+  completionCount: 0,
+  personalHabits: [],
+  completions: {},
+  hasOrphanedCompletions: false,
+  rawHabits: []
+})
+const exportError = ref<string | null>(null)
+const exportSuccess = ref(false)
 
-onMounted(async () => {
-  if (authStore.isAuthenticated) {
-    try {
-      const localHabits = await localHabitRepository.getHabits()
-      localHabitsCount.value = localHabits.filter((h) => !h.isDemo).length
-    } catch {
-      localHabitsCount.value = 0
-    }
-  }
+function refreshLegacyData() {
+  legacyInfo.value = inspectLegacyData()
+}
+
+onMounted(() => {
+  refreshLegacyData()
 })
 
+function handleExportLegacy() {
+  exportError.value = null
+  exportSuccess.value = false
+  const res = exportLegacyDataAsJson()
+  if (res.success) {
+    exportSuccess.value = true
+    setTimeout(() => {
+      exportSuccess.value = false
+    }, 4000)
+  } else {
+    exportError.value = res.error || 'Failed to export legacy data.'
+  }
+}
+
 // ── confirmation dialog state ──────────────────────────────────────────────
-type DialogAction = 'load' | 'remove' | 'deleteCloud' | null
+type DialogAction = 'deleteCloud' | 'deleteLegacy' | null
 const pendingAction = ref<DialogAction>(null)
 const actionError = ref<string | null>(null)
 
@@ -39,17 +66,20 @@ function cancelAction() {
 
 async function confirmAction() {
   actionError.value = null
-  if (pendingAction.value === 'load') {
-    habitStore.loadDemoData()
-  } else if (pendingAction.value === 'remove') {
-    habitStore.removeDemoData()
-  } else if (pendingAction.value === 'deleteCloud') {
+  if (pendingAction.value === 'deleteCloud') {
     try {
       await habitStore.deleteCloudData()
     } catch (err) {
       actionError.value = (err as Error).message || 'Failed to delete cloud data.'
       return
     }
+  } else if (pendingAction.value === 'deleteLegacy') {
+    const res = deleteLegacyData()
+    if (!res.success) {
+      actionError.value = res.error || 'Failed to delete legacy data.'
+      return
+    }
+    refreshLegacyData()
   }
   pendingAction.value = null
 }
@@ -61,32 +91,25 @@ async function handleSignOut() {
 }
 
 // ── derived state ──────────────────────────────────────────────────────────
-const hasDemoData = computed(() => habitStore.hasDemoData())
-
 const dialogTitle = computed(() => {
-  if (pendingAction.value === 'load') return 'Load demo data?'
-  if (pendingAction.value === 'remove') return 'Remove demo data?'
   if (pendingAction.value === 'deleteCloud') return 'Delete all cloud data?'
+  if (pendingAction.value === 'deleteLegacy') return 'Delete legacy local data?'
   return ''
 })
 
 const dialogBody = computed(() => {
-  if (pendingAction.value === 'load') {
-    return 'This will add 5 demo habits with 90 days of history. Your real habits are never touched.'
-  }
-  if (pendingAction.value === 'remove') {
-    return 'This will permanently delete the 5 demo habits and their history. Your real habits are untouched.'
-  }
   if (pendingAction.value === 'deleteCloud') {
     return 'This will permanently delete all your habits and completion records from the cloud. Your account remains active, but all stored habits will be erased. This action cannot be undone.'
+  }
+  if (pendingAction.value === 'deleteLegacy') {
+    return 'This will permanently remove the old local habits and completion records from this browser. This action cannot be undone. We recommend exporting a JSON backup before deleting.'
   }
   return ''
 })
 
 const confirmButtonText = computed(() => {
-  if (pendingAction.value === 'load') return 'Load'
-  if (pendingAction.value === 'remove') return 'Remove'
   if (pendingAction.value === 'deleteCloud') return 'Delete all data'
+  if (pendingAction.value === 'deleteLegacy') return 'Delete local data'
   return 'Confirm'
 })
 </script>
@@ -115,10 +138,10 @@ const confirmButtonText = computed(() => {
         </span>
         <span
           v-else
-          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300"
         >
-          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-          Using local data only
+          <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+          Visitor Demo Mode
         </span>
       </div>
 
@@ -156,33 +179,13 @@ const confirmButtonText = computed(() => {
             Delete all my cloud data
           </button>
         </div>
-
-        <!-- Manual device migration trigger if local habits exist -->
-        <div v-if="localHabitsCount > 0" class="pt-3 border-t border-gray-100 dark:border-gray-800">
-          <div class="flex items-center justify-between">
-            <div>
-              <p class="text-sm font-medium text-gray-900 dark:text-white">Local Device Habits</p>
-              <p class="text-xs text-gray-500 dark:text-gray-400">
-                Found {{ localHabitsCount }} unmigrated habit(s) on this browser.
-              </p>
-            </div>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors"
-              @click="habitStore.openMigrationModalManually"
-            >
-              <span>📲</span>
-              Import device habits
-            </button>
-          </div>
-        </div>
       </div>
 
-      <!-- Guest Details -->
+      <!-- Guest / Visitor Details -->
       <div v-else class="space-y-4">
         <p class="text-sm text-gray-600 dark:text-gray-300">
-          You are currently tracking habits in guest mode. Your data is stored only in this
-          browser's local storage.
+          You are exploring Habit Tracker in Visitor Demo Mode with sample data. Create a free
+          account or sign in to track personal habits with cloud sync.
         </p>
 
         <div class="flex flex-col sm:flex-row gap-3">
@@ -203,52 +206,67 @@ const confirmButtonText = computed(() => {
       </div>
     </section>
 
-    <!-- Demo Data Section -->
+    <!-- Legacy Local Data Section (Only visible if legacy personal data exists on this browser) -->
     <section
-      class="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-6 space-y-4"
+      v-if="legacyInfo.hasLegacyData"
+      data-testid="legacy-data-section"
+      class="bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/60 rounded-2xl p-6 space-y-4"
     >
-      <div>
-        <h2 class="text-base font-semibold text-gray-900 dark:text-white">Demo data</h2>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Populate the app with 5 sample habits and 90 days of realistic history so you can explore
-          the statistics without having to track habits for weeks.
-        </p>
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-lg">💾</span>
+            <h2 class="text-base font-semibold text-gray-900 dark:text-white">
+              Legacy Browser Data
+            </h2>
+          </div>
+          <p class="mt-1 text-xs sm:text-sm text-gray-600 dark:text-gray-300">
+            Personal data is now stored securely in the cloud. Found
+            <strong>{{ legacyInfo.habitCount }} habit(s)</strong>
+            <span v-if="legacyInfo.completionCount > 0">
+              and <strong>{{ legacyInfo.completionCount }} completion record(s)</strong>
+            </span>
+            stored locally from a previous version of Habit Tracker. This data is not used by the
+            application and can be exported as a JSON backup or removed.
+          </p>
+        </div>
       </div>
 
-      <div class="flex flex-col sm:flex-row gap-3">
-        <!-- Load button — disabled when demo data already present -->
+      <div
+        v-if="exportError"
+        role="alert"
+        class="p-3 rounded-xl bg-red-100 dark:bg-red-950/60 text-xs text-red-700 dark:text-red-300"
+      >
+        {{ exportError }}
+      </div>
+
+      <div
+        v-if="exportSuccess"
+        role="status"
+        class="p-3 rounded-xl bg-green-100 dark:bg-green-950/60 text-xs text-green-700 dark:text-green-300"
+      >
+        Legacy data downloaded successfully.
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 pt-1">
         <button
-          :disabled="hasDemoData"
-          class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          :class="
-            hasDemoData
-              ? 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-600 cursor-not-allowed'
-              : 'bg-indigo-600 text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600'
-          "
-          @click="requestAction('load')"
+          type="button"
+          class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-amber-900 dark:text-amber-200 bg-amber-100 dark:bg-amber-900/40 hover:bg-amber-200 dark:hover:bg-amber-900/60 transition-colors focus:outline-none focus:ring-2 focus:ring-amber-500"
+          @click="handleExportLegacy"
         >
-          <span>🗂️</span>
-          Load demo data
+          <span>📥</span>
+          Export JSON backup
         </button>
 
-        <!-- Remove button — only shown when demo data exists -->
         <button
-          v-if="hasDemoData"
-          class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-red-500 bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-950/70"
-          @click="requestAction('remove')"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/40 transition-colors focus:outline-none focus:ring-2 focus:ring-red-500"
+          @click="requestAction('deleteLegacy')"
         >
           <span>🗑️</span>
-          Remove demo data
+          Delete legacy local data
         </button>
       </div>
-
-      <!-- Status indicator -->
-      <p
-        v-if="hasDemoData"
-        class="text-xs text-indigo-600 dark:text-indigo-400 font-medium flex items-center gap-1"
-      >
-        <span>✅</span> Demo data is currently loaded.
-      </p>
     </section>
 
     <!-- Confirmation Dialog -->
@@ -286,12 +304,7 @@ const confirmButtonText = computed(() => {
               Cancel
             </button>
             <button
-              class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2"
-              :class="
-                pendingAction === 'load'
-                  ? 'bg-indigo-600 text-white hover:bg-indigo-700 focus:ring-indigo-500'
-                  : 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500'
-              "
+              class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 bg-red-600 text-white hover:bg-red-700 focus:ring-red-500"
               @click="confirmAction"
             >
               {{ confirmButtonText }}
